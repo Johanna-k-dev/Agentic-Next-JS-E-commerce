@@ -1,0 +1,99 @@
+# Synchronisation GitHub -> Trello pour les branches de feature (Feature/Fxx-...).
+#   - pull request ouverte ou rouverte vers dev : carte dans « Tests » + commentaire
+#   - pull request fusionnée dans dev            : carte dans « Terminé » + commentaire
+#   - pull request fermée sans fusion            : carte dans « En pause » + commentaire
+# Secrets à créer dans GitHub (Settings > Secrets and variables > Actions) :
+#   TRELLO_KEY et TRELLO_TOKEN. Sans eux, le workflow s'arrête proprement sans rien faire.
+name: Trello sync
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, closed]
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Mettre à jour la carte Trello
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Les pull requests venant d'un fork n'ont pas accès aux secrets : on les ignore.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - name: Synchroniser la carte
+        env:
+          TRELLO_KEY: ${{ secrets.TRELLO_KEY }}
+          TRELLO_TOKEN: ${{ secrets.TRELLO_TOKEN }}
+          BOARD_ID: 6aa7f8b2045efd64c0b3713d
+          LIST_TESTS: 6aa7f922212bfe4150a8ae19
+          LIST_DONE: 6aa7f932846c97c52df9d342
+          LIST_PAUSED: 6aa7f91a6f1fcb269c5f904b
+          # Valeurs de la pull request passées en variables (jamais interpolées dans le script).
+          EVENT_ACTION: ${{ github.event.action }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TRELLO_KEY}" ] || [ -z "${TRELLO_TOKEN}" ]; then
+            echo "::notice::Secrets TRELLO_KEY / TRELLO_TOKEN absents : synchronisation ignorée."
+            exit 0
+          fi
+
+          # Identifiant de la feature dans le nom de la branche : Feature/F05-fiche-produit -> F05
+          if [[ "${HEAD_REF}" =~ ^[Ff]eature/(F[0-9]{2})(-|$) ]]; then
+            FEATURE="${BASH_REMATCH[1]}"
+          else
+            echo "::notice::Branche ${HEAD_REF} sans identifiant Fxx : rien à synchroniser."
+            exit 0
+          fi
+          echo "Feature : ${FEATURE}"
+
+          AUTH="Authorization: OAuth oauth_consumer_key=\"${TRELLO_KEY}\", oauth_token=\"${TRELLO_TOKEN}\""
+          API="https://api.trello.com/1"
+
+          # Cartes ouvertes du tableau, puis celle dont le nom commence par « Fxx · ».
+          CARD_ID="$(curl -sS --fail -H "${AUTH}" \
+            "${API}/boards/${BOARD_ID}/cards/open?fields=name" \
+            | jq -r --arg p "${FEATURE} ·" '[.[] | select(.name | startswith($p))][0].id // empty')"
+
+          if [ -z "${CARD_ID}" ]; then
+            echo "::warning::Aucune carte « ${FEATURE} · … » trouvée sur le tableau."
+            exit 0
+          fi
+
+          move_card() {
+            curl -sS --fail -o /dev/null -X PUT -H "${AUTH}" \
+              --data-urlencode "idList=$1" --data-urlencode "pos=top" \
+              "${API}/cards/${CARD_ID}"
+          }
+
+          comment_card() {
+            curl -sS --fail -o /dev/null -X POST -H "${AUTH}" \
+              --data-urlencode "text=$1" \
+              "${API}/cards/${CARD_ID}/actions/comments"
+          }
+
+          case "${EVENT_ACTION}" in
+            opened|reopened|ready_for_review)
+              move_card "${LIST_TESTS}"
+              comment_card "Pull request #${PR_NUMBER} ouverte vers dev : ${PR_URL} (carte déplacée dans « Tests » par GitHub Actions)."
+              echo "Carte ${FEATURE} déplacée dans « Tests »."
+              ;;
+            closed)
+              if [ "${PR_MERGED}" = "true" ]; then
+                move_card "${LIST_DONE}"
+                comment_card "Pull request #${PR_NUMBER} fusionnée dans dev : ${PR_URL} (carte déplacée dans « Terminé » par GitHub Actions)."
+                echo "Carte ${FEATURE} déplacée dans « Terminé »."
+              else
+                move_card "${LIST_PAUSED}"
+                comment_card "Pull request #${PR_NUMBER} fermée sans fusion : ${PR_URL} (carte déplacée dans « En pause » par GitHub Actions)."
+                echo "Carte ${FEATURE} déplacée dans « En pause »."
+              fi
+              ;;
+          esac

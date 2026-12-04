@@ -1,0 +1,73 @@
+# Intégration continue : vérifie chaque pull request et chaque push sur dev et main.
+# Les étapes de tests s'activent d'elles-mêmes dès que les scripts existent dans package.json
+# (ils seront ajoutés par F00).
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, typecheck, tests et build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Variables lues par l'application et Prisma pendant les tests et le build.
+    # Elles pointent vers la branche Neon « test », jamais vers « main ».
+    # Secrets à créer dans GitHub : Settings > Secrets and variables > Actions.
+    # Tant qu'ils n'existent pas, ces variables sont vides.
+    env:
+      DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
+      DIRECT_URL: ${{ secrets.CI_DIRECT_URL }}
+      DATABASE_URL_TEST: ${{ secrets.CI_DATABASE_URL }}
+      SESSION_PASSWORD: ${{ secrets.CI_SESSION_PASSWORD }}
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # Next.js génère des types globaux (LayoutProps, PageProps…) dans .next/types.
+      # Sur une machine neuve, ils n'existent pas avant ce step : sans lui, le typecheck échoue.
+      - name: Générer les types Next.js
+        run: npx next typegen
+
+      - name: Typecheck
+        run: |
+          if npm pkg get scripts.typecheck | grep -qv '{}'; then
+            npm run typecheck
+          else
+            npx tsc --noEmit
+          fi
+
+      - name: Tests unitaires
+        run: npm run test --if-present
+
+      - name: Build
+        run: npm run build
+
+      # Les tests de bout en bout (Playwright) seront ajoutés ici par F14,
+      # avec l'installation des navigateurs et la base de test.
