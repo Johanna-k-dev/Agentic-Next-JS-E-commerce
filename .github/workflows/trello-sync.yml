@@ -82,17 +82,17 @@ jobs:
           case "${EVENT_ACTION}" in
             opened|reopened|ready_for_review)
               move_card "${LIST_TESTS}"
-              comment_card "Pull request #${PR_NUMBER} ouverte vers dev : ${PR_URL} (carte déplacée dans « Tests » par GitHub Actions)."
+              comment_card "🤖 GitHub Actions : pull request #${PR_NUMBER} ouverte vers dev : ${PR_URL}. Carte déplacée dans « Tests »."
               echo "Carte ${FEATURE} déplacée dans « Tests »."
               ;;
             closed)
               if [ "${PR_MERGED}" = "true" ]; then
                 move_card "${LIST_DONE}"
-                comment_card "Pull request #${PR_NUMBER} fusionnée dans dev : ${PR_URL} (carte déplacée dans « Terminé » par GitHub Actions)."
+                comment_card "🤖 GitHub Actions : pull request #${PR_NUMBER} fusionnée dans dev : ${PR_URL}. Carte déplacée dans « Terminé »."
                 echo "Carte ${FEATURE} déplacée dans « Terminé »."
               else
                 move_card "${LIST_PAUSED}"
-                comment_card "Pull request #${PR_NUMBER} fermée sans fusion : ${PR_URL} (carte déplacée dans « En pause » par GitHub Actions)."
+                comment_card "🤖 GitHub Actions : pull request #${PR_NUMBER} fermée sans fusion : ${PR_URL}. Carte déplacée dans « En pause »."
                 echo "Carte ${FEATURE} déplacée dans « En pause »."
               fi
               ;;
