@@ -14,9 +14,17 @@ Arguments: `$ARGUMENTS`
 
 If no feature id is given, ask for it and stop.
 
+## Unattended mode (`--auto`)
+
+`--auto` is also used when the skill runs with nobody watching (for example from `/piloter-trello` in a cloud scheduled task). In that mode:
+- never wait for an answer in the conversation: wherever these steps say « ask the user », write the question as a comment on the card, move the card to « En pause » (if it was already moved out of « À faire »), report and stop;
+- secrets come from environment variables when there is no `.env.local` (cloud runs): never create that file;
+- if `gh` is not available, use the fallback described in step 8.
+
 ## Language
 
 - These instructions are in English. **Everything the user reads is in French**: your messages to the user, Trello comments, commit messages, pull request titles and descriptions.
+- Every Trello comment you write starts with **`🤖 Claude :`**, so that `/piloter-trello` can tell your comments from the owner's.
 - Code, identifiers and branch names stay in English (the feature title in the branch name may come from the French card title, in kebab-case without accents).
 - Trello cards are written in French: read them as specifications.
 
@@ -53,7 +61,7 @@ If no feature id is given, ask for it and stop.
 
 ### 1. Preconditions
 1. `git status --porcelain`: if the repository has uncommitted changes, list them and ask the user what to do (commit, stash or abort). Never overwrite them.
-2. `gh auth status`: if GitHub is not logged in, ask the user to run `gh auth login` and stop.
+2. `gh auth status`: if GitHub is not logged in, ask the user to run `gh auth login` and stop. In `--auto` mode, if `gh` is missing or not logged in, go on: step 8 has a fallback.
 3. Check that `dev` exists on GitHub: `git ls-remote --heads origin dev`. If the command returns nothing, stop and ask the user to push `dev`. Never create it yourself.
 
 ### 2. Read the card and check dependencies
@@ -66,7 +74,7 @@ If no feature id is given, ask for it and stop.
 2. Create the branch from an up-to-date `dev`:
    `git fetch origin` → `git switch dev` → `git pull --ff-only origin dev` → `git switch -c Feature/Fxx-<title-in-kebab-case>`.
    If `git pull --ff-only` fails (the local `dev` has diverged), stop and ask the user; never rebase or reset.
-3. Add a comment to the card, in French: « Démarrée par Claude Code sur la branche `Feature/Fxx-…` ».
+3. Add a comment to the card, in French: « 🤖 Claude : Démarrée sur la branche `Feature/Fxx-…`. »
 
 ### 4. Have the agent team build the feature
 Launch the `dev-6-lead` agent (Agent tool, `subagent_type: dev-6-lead`) with a brief that contains **everything** the chain needs, since it cannot see Trello:
@@ -97,7 +105,7 @@ For each item of the `Front`, `Back` and `Tests` checklists (`trelloWriteCheckli
 Do not tick the user stories: the user validates them at review time.
 
 ### 7. Decide what comes next
-- **Blocked** (a critical check fails, a secret is missing, an item is `bloqué`, or the agents could not finish): move the card to « En pause », add a comment in French listing the blockers and the remaining items, leave the changes on the branch without pushing them, then report to the user. Stop.
+- **Blocked** (a critical check fails, a secret is missing, an item is `bloqué`, or the agents could not finish): move the card to « En pause » and add a comment in French starting with « 🤖 Claude : » that lists the blockers and the remaining items, and ends with **one clear question** for the owner plus « Répondez en commentaire sur cette carte pour que je reprenne. » Commit the partial work on the feature branch (`wip(Fxx): …`) and push that branch, so a later run can resume it (never push to `dev` or `main`). Then report to the user. Stop.
 - **Ready**: go on to step 8.
 
 ### 8. Commit, push and pull request
@@ -105,7 +113,8 @@ Do not tick the user stories: the user validates them at review time.
 2. Commit with a message `feat(Fxx): <titre>` and a body in French that summarizes the work; end it with the attribution lines the session provides.
 3. `git push -u origin Feature/Fxx-…`.
 4. `gh pr create --base dev --title "Fxx · <titre>"` with a body in French that contains: the Trello card link, the user stories, the ticked and unticked items, the commands run with their results, and the points the reviewer should check. End it with the attribution lines the session provides.
-5. Comment the pull request link on the card and move the card to « Tests ».
+5. Comment the pull request link on the card (« 🤖 Claude : Pull request prête pour votre revue : … ») and move the card to « Tests ».
+6. **Fallback when `gh` is not available** (cloud runs): after the push, do not open the pull request yourself. Comment on the card « 🤖 Claude : Branche prête. Ouvrez la pull request en un clic : https://github.com/Johanna-k-dev/Agentic-Next-JS-E-commerce/compare/dev...Feature/Fxx-…?expand=1 », with the body you would have used, and move the card to « Tests ». The Trello sync workflow will comment the pull request link once it is opened.
 
 ### 9. Report
 Answer the user, in French, with:
