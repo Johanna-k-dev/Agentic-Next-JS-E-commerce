@@ -50,6 +50,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Next.js génère des types globaux (LayoutProps, PageProps…) dans .next/types.
+      # Sur une machine neuve, ils n'existent pas avant ce step : sans lui, le typecheck échoue.
+      - name: Générer les types Next.js
+        run: npx next typegen
+
       - name: Typecheck
         run: |
           if npm pkg get scripts.typecheck | grep -qv '{}'; then
